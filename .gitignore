@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# AWS SAM
+.aws-sam/
+samconfig.local.toml
+
+# Local secrets and macOS/editor files
+.env
+.env.*
+.DS_Store
+.idea/
+.vscode/

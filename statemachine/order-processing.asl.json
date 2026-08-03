@@ -1,0 +1,206 @@
+{
+  "Comment": "Order workflow with inventory compensation and event publication",
+  "StartAt": "ValidateOrder",
+  "States": {
+    "ValidateOrder": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${ValidateOrderFunctionArn}",
+        "Payload.$": "$"
+      },
+      "OutputPath": "$.Payload",
+      "Next": "ReserveInventory",
+      "Catch": [
+        {
+          "ErrorEquals": ["ValidationError"],
+          "ResultPath": "$.error",
+          "Next": "MarkFailedWithoutInventory"
+        },
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "MarkFailedWithoutInventory"
+        }
+      ]
+    },
+    "ReserveInventory": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${ReserveInventoryFunctionArn}",
+        "Payload.$": "$"
+      },
+      "OutputPath": "$.Payload",
+      "Next": "ProcessPayment",
+      "Catch": [
+        {
+          "ErrorEquals": ["InventoryNotEnough"],
+          "ResultPath": "$.error",
+          "Next": "MarkFailedWithoutInventory"
+        },
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "MarkFailedWithoutInventory"
+        }
+      ]
+    },
+    "ProcessPayment": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${ProcessPaymentFunctionArn}",
+        "Payload.$": "$"
+      },
+      "OutputPath": "$.Payload",
+      "Next": "MarkCompleted",
+      "Retry": [
+        {
+          "ErrorEquals": ["PaymentTemporaryError"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        },
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["PaymentPermanentError"],
+          "ResultPath": "$.error",
+          "Next": "ReleaseInventory"
+        },
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "ReleaseInventory"
+        }
+      ]
+    },
+    "ReleaseInventory": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${ReleaseInventoryFunctionArn}",
+        "Payload.$": "$"
+      },
+      "OutputPath": "$.Payload",
+      "Next": "MarkFailedAfterPayment",
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Next": "CompensationFailed"
+        }
+      ]
+    },
+    "MarkCompleted": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${UpdateOrderStatusFunctionArn}",
+        "Payload": {
+          "order.$": "$",
+          "status": "COMPLETED"
+        }
+      },
+      "OutputPath": "$.Payload",
+      "Next": "PublishOrderCompleted"
+    },
+    "MarkFailedWithoutInventory": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${UpdateOrderStatusFunctionArn}",
+        "Payload": {
+          "order.$": "$",
+          "status": "FAILED",
+          "failureReason.$": "$.error.Error"
+        }
+      },
+      "OutputPath": "$.Payload",
+      "Next": "PublishOrderFailed"
+    },
+    "MarkFailedAfterPayment": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${UpdateOrderStatusFunctionArn}",
+        "Payload": {
+          "order.$": "$",
+          "status": "FAILED",
+          "failureReason.$": "$.error.Error"
+        }
+      },
+      "OutputPath": "$.Payload",
+      "Next": "PublishOrderFailed"
+    },
+    "PublishOrderCompleted": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::events:putEvents",
+      "Parameters": {
+        "Entries": [
+          {
+            "Source": "asbg.orders",
+            "DetailType": "OrderCompleted",
+            "EventBusName": "${OrderEventBusName}",
+            "Detail": {
+              "orderId.$": "$.orderId",
+              "customerId.$": "$.customerId",
+              "productId.$": "$.productId",
+              "quantity.$": "$.quantity",
+              "totalPrice.$": "$.totalPrice",
+              "shippingScenario.$": "$.shippingScenario"
+            }
+          }
+        ]
+      },
+      "ResultPath": null,
+      "Next": "OrderSucceeded"
+    },
+    "PublishOrderFailed": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::events:putEvents",
+      "Parameters": {
+        "Entries": [
+          {
+            "Source": "asbg.orders",
+            "DetailType": "OrderFailed",
+            "EventBusName": "${OrderEventBusName}",
+            "Detail": {
+              "orderId.$": "$.orderId",
+              "customerId.$": "$.customerId",
+              "productId.$": "$.productId",
+              "quantity.$": "$.quantity",
+              "failureReason.$": "$.failureReason"
+            }
+          }
+        ]
+      },
+      "ResultPath": null,
+      "Next": "OrderFailed"
+    },
+    "OrderSucceeded": {
+      "Type": "Succeed"
+    },
+    "OrderFailed": {
+      "Type": "Fail",
+      "Error": "OrderProcessingFailed",
+      "Cause": "The order failed and its failure event was published."
+    },
+    "CompensationFailed": {
+      "Type": "Fail",
+      "Error": "CompensationFailed",
+      "Cause": "Payment failed but inventory compensation could not be completed."
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "customerId": "USER-10",
+  "productId": "PRODUCT-1",
+  "quantity": 2,
+  "paymentScenario": "SUCCESS",
+  "shippingScenario": "FAIL"
+}
