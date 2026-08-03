@@ -8,9 +8,6 @@ Parameters:
     Default: dev
     AllowedPattern: "^[a-z0-9-]+$"
     Description: Deployment stage name.
-  NotificationEmail:
-    Type: String
-    Description: Email address that receives order success and failure notifications.
 
 Globals:
   Function:
@@ -66,13 +63,6 @@ Resources:
 
   NotificationTopic:
     Type: AWS::SNS::Topic
-
-  NotificationSubscription:
-    Type: AWS::SNS::Subscription
-    Properties:
-      Protocol: email
-      TopicArn: !Ref NotificationTopic
-      Endpoint: !Ref NotificationEmail
 
   OrdersHttpApi:
     Type: AWS::Serverless::HttpApi
