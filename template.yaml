@@ -124,12 +124,15 @@ Resources:
       Handler: app.lambda_handler
       Environment:
         Variables:
+          ORDERS_TABLE_NAME: !Ref OrdersTable
           PRODUCTS_TABLE_NAME: !Ref ProductsTable
       Policies:
         - Statement:
             - Effect: Allow
-              Action: dynamodb:UpdateItem
-              Resource: !GetAtt ProductsTable.Arn
+              Action: dynamodb:TransactWriteItems
+              Resource:
+                - !GetAtt OrdersTable.Arn
+                - !GetAtt ProductsTable.Arn
 
   ProcessPaymentFunction:
     Type: AWS::Serverless::Function

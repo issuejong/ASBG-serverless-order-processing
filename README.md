@@ -11,12 +11,12 @@ POST /orders
   -> 가상 결제
   -> 주문 완료 또는 재고 복구
   -> EventBridge 이벤트 발행
-  -> SQS 배송 처리와 SNS 이메일 알림
+  -> SQS 배송 처리와 SNS 이벤트 발행
 ```
 
 다음 네 가지 상황을 시연합니다.
 
-1. 정상 주문: 주문 완료, 재고 감소, 배송 요청, 이메일 알림
+1. 정상 주문: 주문 완료, 재고 감소, 배송 요청, SNS 이벤트 발행
 2. 재고 부족: 결제 전 주문 실패
 3. 결제 실패: 재고를 다시 복구하는 Saga 보상 처리
 4. 배송 실패: SQS 재시도 후 DLQ 이동
@@ -71,9 +71,9 @@ sam deploy --guided --profile asbg-root
 - Stack name: `serverless-order-demo-dev`
 - Region: `ap-northeast-2`
 - Stage: `dev`
-- NotificationEmail: 실제 확인 가능한 본인 이메일
 
-배포 직후 SNS에서 보내는 이메일의 **Confirm subscription** 버튼을 눌러야 알림을 받을 수 있습니다.
+이 실습은 이메일 구독을 만들지 않습니다. SNS Topic에는 구독자가 없으므로 이메일이 발송되지
+않으며, 주문 성공/실패 이벤트는 SNS Topic까지 발행되는 것만 확인합니다.
 
 ## 발표 후 삭제
 

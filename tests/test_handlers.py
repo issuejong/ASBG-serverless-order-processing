@@ -33,6 +33,14 @@ class FakeClientError(Exception):
         self.response = {"Error": {"Code": code}}
 
 
+class FakeTransactionCanceledError(Exception):
+    def __init__(self, reasons):
+        self.response = {
+            "Error": {"Code": "TransactionCanceledException"},
+            "CancellationReasons": [{"Code": reason} for reason in reasons],
+        }
+
+
 class FakeProductsTable:
     def __init__(self, product=None, stock=10, fail_condition=False):
         self.product = product or {"productId": "PRODUCT-1", "price": 15000, "stock": stock}
@@ -84,11 +92,14 @@ class FakeWorkflowClient:
 
 
 class FakeDynamoClient:
-    def __init__(self):
+    def __init__(self, error=None):
         self.calls = []
+        self.error = error
 
     def transact_write_items(self, **kwargs):
         self.calls.append(kwargs)
+        if self.error:
+            raise self.error
 
 
 class TestOrderHandlers(unittest.TestCase):
@@ -108,16 +119,34 @@ class TestOrderHandlers(unittest.TestCase):
         self.assertEqual(result["totalPrice"], 30000)
         self.assertTrue(result["validated"])
 
-    def test_reserve_inventory_uses_conditional_update(self):
-        table = FakeProductsTable(stock=10)
-        result = reserve_inventory.reserve_inventory(self.order, table)
+    def test_reserve_inventory_uses_one_transaction_and_persists_reservation(self):
+        client = FakeDynamoClient()
+        result = reserve_inventory.reserve_inventory(self.order, client, "orders", "products")
         self.assertTrue(result["inventoryReserved"])
-        self.assertEqual(table.stock, 8)
+        self.assertEqual(len(client.calls), 1)
+        self.assertEqual(len(client.calls[0]["TransactItems"]), 2)
+        self.assertEqual(
+            client.calls[0]["TransactItems"][0]["Update"]["TableName"],
+            "products",
+        )
+        self.assertEqual(
+            client.calls[0]["TransactItems"][1]["Update"]["TableName"],
+            "orders",
+        )
 
     def test_reserve_inventory_raises_when_stock_is_insufficient(self):
-        table = FakeProductsTable(stock=1)
+        client = FakeDynamoClient(
+            error=FakeTransactionCanceledError(["ConditionalCheckFailed", "None"])
+        )
         with self.assertRaises(reserve_inventory.InventoryNotEnough):
-            reserve_inventory.reserve_inventory(self.order, table)
+            reserve_inventory.reserve_inventory(self.order, client, "orders", "products")
+
+    def test_reserve_inventory_does_not_charge_stock_twice_on_retry(self):
+        client = FakeDynamoClient(
+            error=FakeTransactionCanceledError(["None", "ConditionalCheckFailed"])
+        )
+        result = reserve_inventory.reserve_inventory(self.order, client, "orders", "products")
+        self.assertTrue(result["inventoryReserved"])
 
     def test_temporary_payment_error_succeeds_on_third_attempt(self):
         table = FakePaymentOrdersTable()
