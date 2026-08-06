@@ -129,7 +129,9 @@ Resources:
       Policies:
         - Statement:
             - Effect: Allow
-              Action: dynamodb:TransactWriteItems
+              Action:
+                - dynamodb:TransactWriteItems
+                - dynamodb:UpdateItem
               Resource:
                 - !GetAtt OrdersTable.Arn
                 - !GetAtt ProductsTable.Arn
@@ -160,7 +162,9 @@ Resources:
       Policies:
         - Statement:
             - Effect: Allow
-              Action: dynamodb:TransactWriteItems
+              Action:
+                - dynamodb:TransactWriteItems
+                - dynamodb:UpdateItem
               Resource:
                 - !GetAtt OrdersTable.Arn
                 - !GetAtt ProductsTable.Arn
